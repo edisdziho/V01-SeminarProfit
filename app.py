@@ -1,7 +1,12 @@
 import streamlit as st
 from decimal import Decimal
+from supabase import create_client
 
 st.set_page_config(page_title='SeminarProfit | V01', page_icon='📊', layout='wide')
+@st.cache_resource
+def get_db():
+    return create_client(st.secrets['SUPABASE_URL'], st.secrets['SUPABASE_KEY'])
+
 st.title('📊 SeminarProfit')
 st.caption('V01 — Kalkulator isplativosti seminara')
 st.write('Unesite podatke o seminaru i procijenite njegovu finansijsku isplativost.')
@@ -35,6 +40,33 @@ else:
     if rezultat < 0:
         st.error('Seminar ostvaruje gubitak.')
     st.bar_chart({'Prihod': [float(prihod)], 'Rashodi': [float(rashodi)]}, stack=False)
+    if st.button('Sačuvaj obračun', type='primary'):
+        try:
+            get_db().table('obracuni').insert({
+                'varijanta': 'V01',
+                'ulazi': {'ucesnici': int(n), 'kotizacija': float(p), 'fiksni_troskovi': float(f), 'varijabilni_trosak': float(v)},
+                'rezultati': {'prihod': float(prihod), 'rashodi': float(rashodi), 'rezultat': float(rezultat), 'marza': float(marza)}
+            }).execute()
+            st.success('Obračun je sačuvan.')
+        except Exception:
+            st.error('Spremanje nije uspjelo. Provjerite konekciju s bazom.')
+
+st.divider()
+st.subheader('Historija obračuna')
+st.caption('Posljednjih 20 obračuna. Koristite isključivo izmišljene testne podatke.')
+try:
+    zapisi = get_db().table('obracuni').select('*').eq('varijanta', 'V01').order('created_at', desc=True).order('id', desc=True).limit(20).execute().data
+    redovi = []
+    for zapis in zapisi:
+        u, r = zapis['ulazi'], zapis['rezultati']
+        redovi.append({'Vrijeme (UTC)': zapis['created_at'], 'Učesnici': u['ucesnici'], 'Kotizacija (KM)': u['kotizacija'], 'Fiksni troškovi (KM)': u['fiksni_troskovi'], 'Var. trošak (KM)': u['varijabilni_trosak'], 'Prihod (KM)': r['prihod'], 'Rashodi (KM)': r['rashodi'], 'Rezultat (KM)': r['rezultat'], 'Marža (%)': round(r['marza'], 2)})
+    if redovi:
+        st.dataframe(redovi, use_container_width=True, hide_index=True)
+    else:
+        st.info('Još nema sačuvanih obračuna.')
+except Exception:
+    st.error('Historija trenutno nije dostupna.')
+
 with st.expander('Formule obračuna'):
     st.markdown('Prihod = broj učesnika × kotizacija\n\nRashodi = fiksni troškovi + broj učesnika × varijabilni trošak\n\nRezultat = prihod − rashodi\n\nMarža = rezultat / prihod × 100')
 st.divider()
